@@ -134,12 +134,6 @@ image_best_model_train_YYYYMMDD_HHMMSS.pth
 
 ## Result Evaluation
 
-Evaluation and plotting are handled by:
-
-```text
-results_eval.ipynb
-```
-
 Before running the notebook, check the model weight paths in the `MODEL_CONFIGS` and `GRU_CONFIG` cells. They should match the actual files under `Model_log/`.
 
 The notebook uses:
@@ -151,13 +145,7 @@ test_windows.csv
 as the test set.
 
 
-The notebook saves figures and result files under:
-
-```text
-Figures/
-```
-
-Common outputs include:
+Results include:
 
 ```text
 modal_accuracy.pdf              # Overall Top-1/Top-3/Top-5 bar chart
@@ -169,15 +157,6 @@ combined_cm.pdf                 # Confusion matrices for future steps
 power_comparison_curve.pdf      # Predicted vs. optimal beam power curve
 index_rsrp.pdf                  # One-sample RSRP spectrum illustration
 ```
-
-## Reproducibility Notes
-
-- Download Scenario 23 manually from DeepSense6G and place it in `scenario23_dev/`.
-- Run `preprocess_data.py` before training if `data_windows.csv` and `test_windows.csv` are not available.
-- Run all model trainings needed by `results_eval.ipynb`, or update the notebook to point to your available weights.
-- The notebook intentionally caches inference outputs in `Figures/*.pt` so later plots and tables do not repeatedly run model inference.
-
-
 
 ## Citation
 
