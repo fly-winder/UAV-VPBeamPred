@@ -18,7 +18,6 @@ The current code supports:
 |-- model.py                 # Model definitions
 |-- data_loader.py           # PyTorch dataset loader
 |-- preprocess_data.py       # Scenario 23 preprocessing script
-|-- results_eval.ipynb       # Result evaluation and plotting notebook
 |-- Model_log/               # Saved model weights
 |-- Figures/                 # Evaluation caches, figures, and result tables
 |-- scenario23_dev/          # DeepSense6G Scenario 23 dataset, created by the user
