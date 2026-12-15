@@ -1,10 +1,12 @@
 """
-Multimodal seq2seq model for DeepSense6G Scenario 23
+Vision-position Transformer for DeepSense 6G Scenario 23
 Task: Using past 8 frames [images + positions] to predict next 5 beam indices.
 
 Inputs
   images:  [B, T_in=8, C, H, W]
-  positions: [B, T_in=8, 2]   (e.g., gps_x, gps_y; extend as needed)
+  loc:       [B, T_in=8, 2]  (normalized latitude and longitude)
+  distance:  [B, T_in=8, 1]
+  height:    [B, T_in=8, 1]
 Labels
   labels:  [B, T_out=5]  (each in [0, 63] for 64-beam codebook)
 
@@ -22,23 +24,14 @@ from torch.utils.data import DataLoader, random_split
 from torch import nn, optim
 from torchvision import transforms
 from data_loader import BeamDataset
-from model import MultiModalTransformer, LocationOnlyTransformer, ImageOnlyTransformer, MultiModalGRU
+from model import MultiModalTransformer
 from torch.optim.lr_scheduler import ReduceLROnPlateau
 
 
-MODEL_REGISTRY = {
-    "multimodal_gru": MultiModalGRU,
-    "multimodal": MultiModalTransformer,
-    "position": LocationOnlyTransformer,
-    "image": ImageOnlyTransformer,
-}
-
-
 def parse_args():
-    parser = argparse.ArgumentParser(description="Train beam prediction models.")
-    parser.add_argument("--model", default="multimodal_gru", choices=MODEL_REGISTRY.keys())
+    parser = argparse.ArgumentParser(description="Train the proposed multimodal Transformer.")
     parser.add_argument("--data-csv", default="data_windows.csv")
-    parser.add_argument("--root-dir", default="")
+    parser.add_argument("--root-dir", default=".")
     parser.add_argument("--epochs", type=int, default=30)
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--lr", type=float, default=1e-3)
@@ -47,11 +40,6 @@ def parse_args():
     parser.add_argument("--img-size", type=int, default=224)
     parser.add_argument("--seed", type=int, default=42)
     return parser.parse_args()
-
-
-def build_model(model_name, num_beams, device):
-    model_cls = MODEL_REGISTRY[model_name]
-    return model_cls(num_beams=num_beams).to(device)
 
 
 def main():
@@ -63,7 +51,6 @@ def main():
     batch_size = args.batch_size
     num_epochs = args.epochs
     learning_rate = args.lr
-    num_beams = 64  
     num_beams = args.num_beams
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -75,10 +62,9 @@ def main():
     transform = transforms.Compose([
         transforms.Resize((img_size, img_size)),
         transforms.ToTensor(),
-        # transforms.Normalize((0.485, 0.456, 0.406), (0.229, 0.224, 0.225)), 
     ])
 
-     # -----------------------
+    # -----------------------
     # Data loading
     # -----------------------
     full_dataset = BeamDataset(data_csv, root_dir=root_dir, transform=transform)
@@ -98,15 +84,15 @@ def main():
     # -----------------------
     # Initialize model, optimizer, and loss function
     # -----------------------
-    model_name = args.model
-    model = build_model(model_name, num_beams, device)
+    model_name = "multimodal"
+    model = MultiModalTransformer(num_beams=num_beams).to(device)
     os.makedirs("Model_log", exist_ok=True)
     print(f"Training model: {model_name}")
     print(f"Using device: {device}")
     optimizer = optim.Adagrad(model.parameters(), lr=learning_rate)
     criterion = nn.CrossEntropyLoss()
     # Dynamic learning-rate scheduler: if the validation loss does not decrease for 2 epochs,
-    # reduce the learning rate to 0.5 of the original value
+    # reduce the learning rate by a factor of 0.1
     scheduler = ReduceLROnPlateau(optimizer, mode='min', factor=0.1, patience=2, min_lr=1e-6)
 
     # -----------------------
@@ -153,7 +139,7 @@ def main():
 
             loss = sum(criterion(out[:, i, :], beam[:, i]) for i in range(beam.size(1))) / beam.size(1)
 
- 
+
             loss.backward()
             optimizer.step()
             total_loss += loss.item()
@@ -216,8 +202,8 @@ def main():
               f"Train Loss: {train_loss:.4f} | Top1: {train_top1:.4f} Top3: {train_top3:.4f} Top5: {train_top5:.4f} || "
               f"Val Loss: {val_loss:.4f} | Top1: {val_top1:.4f} Top3: {val_top3:.4f} Top5: {val_top5:.4f}")
 
-        # # ---- Learning-rate scheduling ----
-        scheduler.step(val_loss)  
+        # ---- Learning-rate scheduling ----
+        scheduler.step(val_loss)
 
         if train_loss < best_train_loss:
             best_train_loss = train_loss
@@ -234,6 +220,6 @@ def main():
 
 if __name__ == "__main__":
     import multiprocessing
-    multiprocessing.freeze_support()  
+    multiprocessing.freeze_support()
     main()
 

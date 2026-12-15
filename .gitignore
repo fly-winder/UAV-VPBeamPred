@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+scenario23_dev/
+data_windows*.csv
+test_windows.csv
+Model_log/
+Figures/
+*.pth
+*.pt

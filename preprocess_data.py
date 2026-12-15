@@ -1,192 +1,72 @@
-# preprocess_data.py
-import os
+"""Prepare training windows from DeepSense 6G Scenario 23.
+
+Preserve the original sequence ordering, min-max normalization, and
+seed-42 window split. Only the 75% training pool is exported.
+"""
+from pathlib import Path
+
 import pandas as pd
-import numpy as np
-import ast
-import random
 
-csv_file = "scenario23_dev/scenario23.csv"
-img_dir = "scenario23_dev"
-T_in = 8
-T_out = 5
-
-df = pd.read_csv(csv_file)
-
-
-
-seq_list = sorted(df['seq_index'].unique())
-
-# seq_list = list(df['seq_index'].unique())
-# random.shuffle(seq_list)  
-
+DATA_DIR = Path("scenario23_dev")
+T_IN = 8
+T_OUT = 5
+SEED = 42
 
 
 def read_txt(path):
-    full_path = os.path.join(img_dir, path)
-    if not os.path.exists(full_path):
-        raise FileNotFoundError(f"{full_path} not found")
-    arr = []
-    with open(full_path, 'r') as f:
-        for line in f.readlines():
-            parts = line.strip().split()
-            arr.append([float(x) for x in parts])
-    return arr
+    with (DATA_DIR / path).open("r") as f:
+        return [[float(x) for x in line.strip().split()] for line in f]
 
 
-
-all_lats, all_lons, all_distances, all_heights = [], [], [], []
-
-for idx in range(len(df)):
-    loc_arr = read_txt(df.iloc[idx]['unit2_loc'])
-    all_lats.append(loc_arr[0][0])
-    all_lons.append(loc_arr[1][0])
-
-    distance_arr = read_txt(df.iloc[idx]['unit2_distance'])
-    all_distances.append(distance_arr[0][0])
-
-    height_arr = read_txt(df.iloc[idx]['unit2_height'])
-    all_heights.append(height_arr[0][0])
-
-lat_min, lat_max = min(all_lats), max(all_lats)
-lon_min, lon_max = min(all_lons), max(all_lons)
-dist_min, dist_max = min(all_distances), max(all_distances)
-height_min, height_max = min(all_heights), max(all_heights)
+def normalize(value, low, high):
+    return (value - low) / (high - low + 1e-8)
 
 
+def main():
+    df = pd.read_csv(DATA_DIR / "scenario23.csv")
 
+    # Preserve the four numeric input features used by the original model:
+    # latitude, longitude, distance, and height.
+    loc = [read_txt(p) for p in df["unit2_loc"]]
+    distances = [read_txt(p)[0][0] for p in df["unit2_distance"]]
+    heights = [read_txt(p)[0][0] for p in df["unit2_height"]]
+    lats = [a[0][0] for a in loc]
+    lons = [a[1][0] for a in loc]
 
+    def norm_all(values):
+        lo, hi = min(values), max(values)
+        return [normalize(v, lo, hi) for v in values]
 
+    df = df.copy()
+    df["_loc"] = list(zip(norm_all(lats), norm_all(lons)))
+    df["_distance"] = norm_all(distances)
+    df["_height"] = norm_all(heights)
 
-
-
-
-
-def normalize(val, vmin, vmax):
-    return (val - vmin) / (vmax - vmin + 1e-8)  
-
-
-
-
-def create_window_rows(df_group, T_in=8, T_out=5):
-    df_group = df_group.sort_values('index')
     rows = []
-    for start in range(len(df_group) - T_in - T_out + 1):
-        in_idx = slice(start, start + T_in)
-        out_idx = slice(start + T_in, start + T_in + T_out)
+    for seq_id in sorted(df["seq_index"].unique()):
+        group = df[df["seq_index"] == seq_id].sort_values("index")
+        for start in range(len(group) - T_IN - T_OUT + 1):
+            history = group.iloc[start:start + T_IN]
+            future = group.iloc[start + T_IN:start + T_IN + T_OUT]
+            rows.append({
+                "unit1_rgb": [
+                    (DATA_DIR / p.lstrip("./")).as_posix().replace("\\", "/")
+                    for p in history["unit1_rgb"]
+                ],
+                "unit2_loc": [list(p) for p in history["_loc"]],
+                "unit2_distance": [[v] for v in history["_distance"]],
+                "unit2_height": [[v] for v in history["_height"]],
+                "unit1_beam_index": [[int(v)] for v in future["unit1_beam_index"]],
+            })
 
-        # Define the index of the current time step, i.e., the last frame of the input sequence
-        current_idx = start + T_in - 1
-        row = {}
-
-        # Historical 8-frame image paths
-        rgb_list = [
-            os.path.join(img_dir, df_group.iloc[i]['unit1_rgb'].lstrip("./")).replace("\\", "/")
-            for i in range(in_idx.start, in_idx.stop)
-        ]
-        row['unit1_rgb'] = rgb_list  # list of str
-
-        # Historical 8-frame position coordinates (8, 2)
-        loc_list = []
-        for i in range(in_idx.start, in_idx.stop):
-            loc_arr = read_txt(df_group.iloc[i]['unit2_loc'])
-            lat = normalize(loc_arr[0][0], lat_min, lat_max)
-            lon = normalize(loc_arr[1][0], lon_min, lon_max)
-            loc_list.append([lat, lon])
-        row['unit2_loc'] = loc_list
-
-        # Historical 8-frame speed values (8, 1)
-        speed_list = []
-        for i in range(in_idx.start, in_idx.stop):
-            speed_arr = read_txt(df_group.iloc[i]['unit2_speed'])
-            speed_list.append([speed_arr[0][0]])
-        row['unit2_speed'] = speed_list
-
-        # Historical 8-frame distance values (8, 1)
-        distance_list = []
-        for i in range(in_idx.start, in_idx.stop):
-            distance_arr = read_txt(df_group.iloc[i]['unit2_distance'])
-            # distance_list.append([distance_arr[0][0]])
-            distance_list.append([normalize(distance_arr[0][0], dist_min, dist_max)])
-        row['unit2_distance'] = distance_list
-
-        # Historical 8-frame height values (8, 1)
-        height_list = []
-        for i in range(in_idx.start, in_idx.stop):
-            height_arr = read_txt(df_group.iloc[i]['unit2_height'])
-            # height_list.append([height_arr[0][0]])
-            height_list.append([normalize(height_arr[0][0], height_min, height_max)])
-        row['unit2_height'] = height_list
-
-        # Future 5-frame beam indices (5, 1)
-        beam_list = []
-        for i in range(out_idx.start, out_idx.stop):
-            beam_list.append([int(df_group.iloc[i]['unit1_beam_index'])])
-        row['unit1_beam_index'] = beam_list
-
-        # Future 5-frame codebook power distributions (5, 64)
-        pwr_list = []
-        for i in range(out_idx.start, out_idx.stop):
-            # Read the file. The content format is assumed to be [[0.02], [0.025], ...]
-            # Here, read_txt is reused, assuming it can process the path and return a list structure
-            pwr_raw = read_txt(df_group.iloc[i]['unit1_pwr_60ghz'])
-
-            # Data cleaning: flatten [[x], [y], ...] into [x, y, ...]
-            # Each time step finally obtains a list with length 64
-            if pwr_raw and isinstance(pwr_raw[0], list):
-                pwr_flat = [item[0] for item in pwr_raw]
-            else:
-                # Compatibility handling: used when read_txt has already flattened the data or the format is different
-                pwr_flat = pwr_raw
-
-            pwr_list.append(pwr_flat)
-        row['unit1_pwr_60ghz'] = pwr_list
-
-        # ==================================================
-        # [New] Obtain the raw physical quantities at the current time step
-        # i.e., the last frame of the input sequence
-        # These values are used for subsequent performance analysis
-        # and are stored as non-normalized values
-        # ==================================================
-
-        # 1. Current speed
-        curr_speed_raw = read_txt(df_group.iloc[current_idx]['unit2_speed'])
-        row['current_speed'] = curr_speed_raw[0][0]  # stores a float
-
-        # 2. Current distance
-        curr_dist_raw = read_txt(df_group.iloc[current_idx]['unit2_distance'])
-        row['current_distance'] = curr_dist_raw[0][0]  # stores a float, not normalized
-
-        # 3. Current height
-        curr_height_raw = read_txt(df_group.iloc[current_idx]['unit2_height'])
-        row['current_height'] = curr_height_raw[0][0]  # stores a float, not normalized
-
-        rows.append(row)
-
-    return rows
+    windows = pd.DataFrame(rows)
+    # Keep the same training pool as the original repository. The held-out
+    # windows are not exported; validation is handled inside main.py.
+    held_out = windows.sample(frac=0.25, random_state=SEED)
+    training = windows.drop(held_out.index)
+    training.to_csv("data_windows.csv", index=False)
+    print(f"Total windows: {len(windows)}; training pool: {len(training)}")
 
 
-
-def build_split(df, seq_subset):
-    all_rows = []
-    for seq_id in seq_subset:
-        group = df[df['seq_index'] == seq_id]
-        rows = create_window_rows(group, T_in, T_out)
-        all_rows.extend(rows)
-    return pd.DataFrame(all_rows)
-
-
-
-seq_list = sorted(df['seq_index'].unique())
-
-
-data_df = build_split(df, seq_list)
-
-test_df = data_df.sample(frac=0.25, random_state=42)
-
-train_df = data_df.drop(test_df.index)
-
-data_df.to_csv("data_windows_all.csv", index=False)
-train_df.to_csv("data_windows.csv", index=False)
-test_df.to_csv("test_windows.csv", index=False)
-
-print(f"Total samples: {len(data_df)}")
+if __name__ == "__main__":
+    main()

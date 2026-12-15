@@ -1,19 +1,19 @@
 """
 8-frame images (B, 8, 3, H, W)
-8-frame positions (B, 8, 2)
+8-frame positions (B, 8, 2), distances and heights (B, 8, 1)
 5-frame future beam labels (B, 5)
 """
 
 import os
 import ast
 import pandas as pd
-from torch.utils.data import Dataset, DataLoader
+from torch.utils.data import Dataset
 from PIL import Image
 import torch
 from torchvision import transforms
 
 class BeamDataset(Dataset):
-    def __init__(self, csv_file, root_dir="", transform=None):
+    def __init__(self, csv_file, root_dir=".", transform=None):
         """
         Args:
             csv_file (str): Path to the preprocessed CSV file
@@ -25,7 +25,6 @@ class BeamDataset(Dataset):
         self.transform = transform if transform else transforms.ToTensor()
 
 
-
     def __len__(self):
         return len(self.data)
 
@@ -33,23 +32,22 @@ class BeamDataset(Dataset):
         row = self.data.iloc[idx]
 
         # ---------- Images ----------
-        img_paths = ast.literal_eval(row["unit1_rgb"]) 
+        img_paths = ast.literal_eval(row["unit1_rgb"])
         imgs = []
         for p in img_paths:
-            img_path = os.path.join(self.root_dir, p)  
+            img_path = os.path.join(self.root_dir, p)
             image = Image.open(img_path).convert("RGB")
             if self.transform:
                 image = self.transform(image)
             else:
-                image = transforms.ToTensor()(image) 
+                image = transforms.ToTensor()(image)
             imgs.append(image)
-        imgs = torch.stack(imgs) 
+        imgs = torch.stack(imgs)
 
         # ---------- Positions (8,2) ----------
         loc = torch.tensor(ast.literal_eval(row["unit2_loc"]), dtype=torch.float32)
 
-        # ---------- speed/distance/height (8,1) ----------
-        # speed = torch.tensor(ast.literal_eval(row["unit2_speed"]), dtype=torch.float32)
+        # ---------- distance/height (8,1) ----------
         distance = torch.tensor(ast.literal_eval(row["unit2_distance"]), dtype=torch.float32)
         height = torch.tensor(ast.literal_eval(row["unit2_height"]), dtype=torch.float32)
 
@@ -59,7 +57,6 @@ class BeamDataset(Dataset):
         sample = {
             "images": imgs,  # (8, C, H, W)
             "loc": loc,      # (8, 2)
-            # "speed": speed,  # (8, 1)
             "distance": distance,  # (8, 1)
             "height": height,  # (8, 1)
             "beam": beam      # (5,)

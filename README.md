@@ -1,165 +1,61 @@
-# Sensing-Aided Drone Beam Prediction
+# Robust Predictive mmWave Beamforming for UAV Communications via Vision-Position Fusion
 
-This repository implements multi-modal beam prediction on the DeepSense6G Scenario 23 dataset. The task is to use the past 8 frames of sensing information to predict the optimal beam indices for the next 5 future time steps.
+Official training implementation of the proposed vision-position fusion Transformer in our IEEE Transactions on Vehicular Technology paper.
 
-The current code supports:
+The model uses eight historical sensing frames to predict five future optimal beam indices from a 64-beam codebook. This repository contains the proposed model and its training pipeline only.
 
-- Proposed multi-modal Transformer model
-- Position-only Transformer baseline
-- Image-only Transformer baseline
-- Multi-modal GRU baseline
-- Result visualization and communication-metric evaluation in `results_eval.ipynb`
-
-## Project Structure
+## Project structure
 
 ```text
-.
-|-- main.py                  # Training entry point
-|-- model.py                 # Model definitions
-|-- data_loader.py           # PyTorch dataset loader
-|-- preprocess_data.py       # Scenario 23 preprocessing script
-|-- Model_log/               # Saved model weights
-|-- Figures/                 # Evaluation caches, figures, and result tables
-|-- scenario23_dev/          # DeepSense6G Scenario 23 dataset, created by the user
-|-- data_windows.csv         # Generated training windows
-`-- test_windows.csv         # Generated test windows
+main.py             # Training and validation
+model.py            # Vision-position Transformer
+data_loader.py      # PyTorch dataset
+preprocess_data.py  # Scenario 23 training-window preparation
+README.md           # Setup and training instructions
 ```
 
-## Dataset Preparation
+## Setup
 
-The raw dataset is not included in this repository. Please download **Scenario 23** from the official DeepSense6G website:
+Install PyTorch and torchvision for your CPU/CUDA environment, then install the remaining dependencies:
 
-[https://www.deepsense6g.net/scenarios/Scenarios%2020-29/scenario-23](https://www.deepsense6g.net/scenarios/Scenarios%2020-29/scenario-23)
+```bash
+pip install torch torchvision pandas pillow tqdm
+```
 
-After downloading and extracting the dataset, place it under the project root as:
+Download [DeepSense 6G Scenario 23](https://www.deepsense6g.net/scenarios/Scenarios%2020-29/scenario-23) and extract it under the repository root:
 
 ```text
-beam-prediction/
-`-- scenario23_dev/
-    |-- scenario23.csv
-    |-- unit1/
-    `-- unit2/
+scenario23_dev/
+    scenario23.csv
+    unit1/
+    unit2/
 ```
 
+The dataset is not distributed with this repository. The image encoder uses ImageNet-pretrained ResNet-18 weights, which torchvision downloads on first use if not cached.
 
-## Preprocessing
+## Data preparation
 
-Run:
+From the repository root, run:
 
 ```bash
 python preprocess_data.py
 ```
 
-This script reads:
-
-```text
-scenario23_dev/scenario23.csv
-```
-
-and generates sliding-window samples:
-
-```text
-data_windows_all.csv
-data_windows.csv
-test_windows.csv
-```
-
-The window setting is:
-
-```text
-T_in  = 8   # past frames used as input
-T_out = 5   # future beam indices to predict
-```
-
-Each generated sample contains:
-
-- `unit1_rgb`: past 8 RGB image paths
-- `unit2_loc`: past 8 normalized UAV locations
-- `unit2_speed`: past 8 UAV speed values, kept for analysis
-- `unit2_distance`: past 8 normalized distances
-- `unit2_height`: past 8 normalized heights
-- `unit1_beam_index`: future 5 beam labels
-- `unit1_pwr_60ghz`: future beam power values for communication-metric evaluation
-- `current_speed`, `current_distance`, `current_height`: physical values used for subset analysis
+This generates `data_windows.csv`. Each window contains eight RGB image paths, normalized GPS latitude/longitude, distance and height, and five future beam labels. The script preserves the original window-level split: 75% of windows form the training pool, with the remaining 25% reserved but not exported. Normalization and split settings are unchanged from the original implementation.
 
 ## Training
 
-The training entry point is:
-
 ```bash
-python main.py
+python main.py --data-csv data_windows.csv --root-dir . --epochs 30 --batch-size 16 --lr 1e-3
 ```
 
-Available model names:
+The training script splits the training pool into 80% training and 20% validation using seed 42. It reports cross-entropy loss and Top-1/3/5 accuracy, uses Adagrad and validation-loss-based learning-rate scheduling, and writes the best training-loss and validation-loss checkpoints to the automatically created `Model_log/` directory.
 
-```text
-multimodal       # Proposed Multi-Modal Transformer
-multimodal_gru   # Multi-Modal GRU baseline
-position         # Position-only Transformer
-image            # Image-only Transformer
-```
-
-Example commands:
-
-```bash
-# Proposed multi-modal Transformer
-python main.py --model multimodal --data-csv data_windows.csv --root-dir . --epochs 30 --batch-size 16 --lr 1e-3
-
-# Multi-modal GRU baseline
-python main.py --model multimodal_gru --data-csv data_windows.csv --root-dir . --epochs 30 --batch-size 16 --lr 1e-3
-
-# Position-only baseline
-python main.py --model position --data-csv data_windows.csv --root-dir . --epochs 30 --batch-size 16 --lr 1e-3
-
-# Image-only baseline
-python main.py --model image --data-csv data_windows.csv --root-dir . --epochs 30 --batch-size 16 --lr 1e-3
-```
-
-
-Saved weights are written to:
-
-```text
-Model_log/
-```
-
-with names similar to:
-
-```text
-multimodal_best_model_train_YYYYMMDD_HHMMSS.pth
-multimodal_gru_best_model_train_YYYYMMDD_HHMMSS.pth
-position_best_model_train_YYYYMMDD_HHMMSS.pth
-image_best_model_train_YYYYMMDD_HHMMSS.pth
-```
-
-## Result Evaluation
-
-Before running the notebook, check the model weight paths in the `MODEL_CONFIGS` and `GRU_CONFIG` cells. They should match the actual files under `Model_log/`.
-
-The notebook uses:
-
-```text
-test_windows.csv
-```
-
-as the test set.
-
-
-Results include:
-
-```text
-modal_accuracy.pdf              # Overall Top-1/Top-3/Top-5 bar chart
-acc_curve.pdf                   # Per-step Top-k accuracy curves
-spectral_efficiency.pdf         # Spectral efficiency CDF
-effective_throughput.pdf        # Effective throughput CDF
-speed_distance_height.pdf       # Accuracy under speed/distance/height groups
-combined_cm.pdf                 # Confusion matrices for future steps
-power_comparison_curve.pdf      # Predicted vs. optimal beam power curve
-index_rsrp.pdf                  # One-sample RSRP spectrum illustration
-```
+The defaults are eight input frames, five prediction steps, 64 beams, 224 × 224 RGB images, 128-dimensional visual features, 32-dimensional numeric features, and a two-layer Transformer with four attention heads. The numeric encoder and its four input features are retained exactly as implemented in the original training code.
 
 ## Citation
 
-If you find this repository useful for your research, please consider citing our paper:
+If you use this code in your research, please cite:
 
 ```bibtex
 @article{nie2026robust,
@@ -171,3 +67,4 @@ If you find this repository useful for your research, please consider citing our
   number={},
   pages={1-14},
   doi={10.1109/TVT.2026.3727437}}
+```
