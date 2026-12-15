@@ -32,7 +32,7 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Train the proposed multimodal Transformer.")
     parser.add_argument("--data-csv", default="data_windows.csv")
     parser.add_argument("--root-dir", default=".")
-    parser.add_argument("--epochs", type=int, default=30)
+    parser.add_argument("--epochs", type=int, default=80)
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--num-beams", type=int, default=64)

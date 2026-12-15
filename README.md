@@ -46,7 +46,7 @@ This generates `data_windows.csv`. Each window contains eight RGB image paths, n
 ## Training
 
 ```bash
-python main.py --data-csv data_windows.csv --root-dir . --epochs 30 --batch-size 16 --lr 1e-3
+python main.py --data-csv data_windows.csv --root-dir . --epochs 80 --batch-size 16 --lr 1e-3
 ```
 
 The training script splits the training pool into 80% training and 20% validation using seed 42. It reports cross-entropy loss and Top-1/3/5 accuracy, uses Adagrad and validation-loss-based learning-rate scheduling, and writes the best training-loss and validation-loss checkpoints to the automatically created `Model_log/` directory.
